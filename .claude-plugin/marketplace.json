@@ -13,7 +13,7 @@
     {
       "name": "sc-ops",
       "source": "./plugins/sc-ops",
-      "description": "SynapseConnect の導入・運用側ツール。対話でシステムプロンプトを作成・設定案内する setting-synapse を含む。"
+      "description": "SynapseConnect の導入・運用側ツール。対話でシステムプロンプトを作成・設定案内する setting-synapse と、運営者が中央図書館へ本をまとめて入れる book-upload を含む。"
     }
   ]
 }
