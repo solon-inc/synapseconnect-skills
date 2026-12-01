@@ -43,6 +43,9 @@ class FakeServer:
         self.not_run_left: dict[str, int] = {}
         self.quota_at: int | None = None
         self.storage: dict[str, bytes] = {}
+        self.bucket: str | None = 'books'
+        self.stored: set[str] = set()
+        self.duplicates: set[str] = set()
 
     def call(self, name: str, args: dict[str, Any]) -> dict[str, Any]:
         self.calls.append((name, json.loads(json.dumps(args))))
@@ -64,37 +67,43 @@ class FakeServer:
                         row.update(state='not_uploaded', book=shelf['book'])
                     rows.append(row)
                     continue
+                if sha in self.duplicates:
+                    rows.append({'sha256': sha, 'status': 'failed', 'reason': 'duplicate_content',
+                                 'detail': 'same pdf', 'existing': {'book': 'g_old', 'title': 'Old'}})
+                    continue
                 if shelf is None:
                     if self.quota_at is not None and len(self.shelves) >= self.quota_at:
                         rows.append({'sha256': sha, 'status': 'failed', 'reason': 'quota'})
                         continue
                     shelf = {'book': f'g_{len(self.shelves):04d}', 'state': 'not_uploaded'}
                     self.shelves[sha] = shelf
+                ticket = {
+                    'upload_id': f'u-{shelf["book"]}',
+                    'object_name': f'obj/{sha}.pdf',
+                    'token': TOKEN,
+                    'expires_at': '2099-01-01T00:00:00+00:00',
+                    'upload_required': sha not in self.stored,
+                }
+                if self.bucket:
+                    ticket['bucket'] = self.bucket
                 rows.append(
-                    {
-                        'sha256': sha,
-                        'status': 'upload',
-                        'book': shelf['book'],
-                        'state': 'not_uploaded',
-                        'upload_id': f'u-{shelf["book"]}',
-                        'object_name': f'obj/{sha}.pdf',
-                        'token': TOKEN,
-                        'expires_at': '2099-01-01T00:00:00Z',
-                    }
+                    {'n': len(rows) + 1, 'sha256': sha, 'status': 'upload', 'book': shelf['book'],
+                     'title': item['title'], 'state': 'not_uploaded', 'ticket': ticket}
                 )
             return {
                 'endpoint': 'https://x.storage.supabase.co/storage/v1/upload/resumable',
                 'chunk_size': CHUNK,
-                'bucket': 'books',
+                'check_only': args['check_only'],
                 'books': rows,
             }
         if name == sbu.TOOL_COMPLETE:
             out = []
-            for it in args['items']:
+            for n, it in enumerate(args['items'], 1):
                 for sha, shelf in self.shelves.items():
                     if shelf['book'] == it['book']:
                         shelf['state'] = 'moving'
-                        out.append({'book': it['book'], 'status': 'received', 'state': 'moving'})
+                        out.append({'n': n, 'book': it['book'], 'upload_id': it['upload_id'],
+                                    'status': 'received', 'state': 'moving'})
             return {'items': out}
         raise AssertionError(name)
 
@@ -324,7 +333,40 @@ class RunTests(Base):
         self.assertTrue(all(h.get('x-signature') == TOKEN for h in self.tus.headers_seen))
 
 
+class ShapeTests(Base):
+    def test_missing_bucket_stops_the_book_without_uploading(self) -> None:
+        self.server.bucket = None
+        books = self.load(self.catalog([self.book('a.pdf', 'A')]))
+        self.runner().run(books, limit=20)
+        self.assertEqual(books[0].status, sbu.STOPPED)
+        self.assertEqual(books[0].reason, 'ticket_incomplete:bucket')
+        self.assertEqual(self.tus.uploads, {})
+
+    def test_upload_not_required_goes_straight_to_complete(self) -> None:
+        books = self.load(self.catalog([self.book('a.pdf', 'A')]))
+        self.server.stored.add(books[0].sha256)
+        self.runner().run(books, limit=20)
+        self.assertEqual(self.tus.uploads, {})
+        self.assertEqual((books[0].status, books[0].state), ('received', 'moving'))
+
+    def test_duplicate_content_counts_as_already_in_library(self) -> None:
+        books = self.load(self.catalog([self.book('a.pdf', 'A')]))
+        self.server.duplicates.add(books[0].sha256)
+        self.runner().run(books, limit=20)
+        self.assertEqual((books[0].status, books[0].reason, books[0].book), ('failed', 'duplicate_content', 'g_old'))
+        self.assertEqual(sbu.summary(books)['counts'], {'already_in_library': 1})
+        self.assertEqual(sbu.exit_code(books, None), sbu.EXIT_OK)
+
+
 class ProtocolTests(unittest.TestCase):
+    def test_tool_error_text(self) -> None:
+        with self.assertRaises(sbu.Abort) as e:
+            sbu.tool_payload('t', {'isError': True, 'content': [{'type': 'text', 'text': 'not_permitted: この操作は許可された運営者だけが使えます。'}]})
+        self.assertEqual(e.exception.reason, 'login')
+        with self.assertRaises(sbu.Abort) as e:
+            sbu.tool_payload('t', {'isError': True, 'content': [{'type': 'text', 'text': 'invalid_item: books は 1〜8 冊の列です。'}]})
+        self.assertEqual((e.exception.reason, 'invalid_item' in e.exception.detail), ('unavailable', True))
+
     def test_tool_payload_reads_structured_and_text(self) -> None:
         self.assertEqual(sbu.tool_payload('t', {'structuredContent': {'a': 1}}), {'a': 1})
         self.assertEqual(sbu.tool_payload('t', {'structuredContent': {'result': {'a': 1}}}), {'a': 1})

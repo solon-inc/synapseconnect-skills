@@ -627,6 +627,15 @@ def tool_payload(name: str, result: dict[str, Any]) -> dict[str, Any]:
                     break
                 except ValueError:
                     continue
+    if result.get('isError') and not isinstance(data, dict):
+        text = ' '.join(
+            str(c.get('text') or '') for c in result.get('content') or [] if isinstance(c, dict)
+        )
+        m = re.search(r'(not_permitted|mfa_required|invalid_item|temporarily_unavailable|[a-z_]+)\s*:', text)
+        code = m.group(1) if m else 'error'
+        if code in ('not_permitted', 'mfa_required'):
+            raise Abort('login', f'{name} が通りません({code})。許可の一覧と 2 段階認証を確かめてください。')
+        raise Abort('unavailable', f'{name} が断りました({code})。')
     if not isinstance(data, dict):
         raise Abort('unavailable', f'{name} の返りを読めません。')
     err = data.get('error')
@@ -841,7 +850,9 @@ def _apply(b: Book, r: dict[str, Any]) -> None:
     b.state = r.get('state')
     if r.get('book'):
         b.book = str(r['book'])
-    existing = r.get('existing_book') or r.get('existing')
+    if r.get('detail'):
+        b.note = str(r['detail'])[:200]
+    existing = r.get('existing')
     if b.reason == 'duplicate_content' and isinstance(existing, dict):
         b.book = str(existing.get('book') or existing.get('id') or b.book or '') or None
         b.note = f'既にある本: {existing.get("title", "")}'.strip()
@@ -903,18 +914,33 @@ class Runner:
         return out
 
     def complete(self, done: list[tuple[Book, str]]) -> None:
-        for batch in _chunks(done):
-            res = self.call(
-                TOOL_COMPLETE, {'items': [{'book': b.book, 'upload_id': uid} for b, uid in batch]}
-            )
-            rows = res.get('items')
-            if not isinstance(rows, list) or len(rows) != len(batch):
-                raise Abort('unavailable', f'{TOOL_COMPLETE} の返りの冊数が合いません。')
-            by_book = {r.get('book'): r for r in rows if isinstance(r, dict)}
-            for i, (b, _) in enumerate(batch):
-                r = by_book.get(b.book) or rows[i]
-                if isinstance(r, dict):
+        """complete_book_upload を 8 件ずつ。not_run は少しおいて 3 回まで(2 回目は今の状態を返す)。"""
+        tries: dict[int, int] = {}
+        pending = list(done)
+        while pending:
+            retry: list[tuple[Book, str]] = []
+            for batch in _chunks(pending):
+                res = self.call(
+                    TOOL_COMPLETE, {'items': [{'book': b.book, 'upload_id': uid} for b, uid in batch]}
+                )
+                rows = res.get('items')
+                if not isinstance(rows, list) or len(rows) != len(batch):
+                    raise Abort('unavailable', f'{TOOL_COMPLETE} の返りの冊数が合いません。')
+                for (b, uid), r in zip(batch, rows):
+                    if not isinstance(r, dict):
+                        raise Abort('unavailable', f'{TOOL_COMPLETE} の返りを読めません。')
+                    if r.get('status') == NOT_RUN:
+                        tries[b.row] = tries.get(b.row, 0) + 1
+                        if tries[b.row] < NOT_RUN_MAX:
+                            retry.append((b, uid))
+                            continue
+                        _apply(b, r)
+                        b.status, b.reason = STOPPED, f'not_run:{r.get("reason") or "unknown"}'
+                        continue
                     _apply(b, r)
+            if retry:
+                self.sleep(NOT_RUN_WAIT_SECONDS)
+            pending = retry
 
     def check(self, books: list[Book]) -> None:
         for b, r, _ in self.start(books, check_only=True):
@@ -950,12 +976,16 @@ class Runner:
 
     def _upload_one(self, b: Book, r: dict[str, Any], head: dict[str, Any]) -> str | None:
         for attempt in range(2):
+            t = r.get('ticket') if isinstance(r.get('ticket'), dict) else {}
+            if t.get('upload_required') is False:
+                # Storage に同じ中身が在る。上げずに上げ終わりへ。
+                return str(t.get('upload_id') or '') or None
             ticket = {
-                'endpoint': r.get('endpoint') or head.get('endpoint'),
-                'chunk_size': r.get('chunk_size') or head.get('chunk_size'),
-                'bucket': r.get('bucket') or head.get('bucket'),
-                'object_name': r.get('object_name'),
-                'token': r.get('token'),
+                'endpoint': head.get('endpoint'),
+                'chunk_size': head.get('chunk_size'),
+                'bucket': t.get('bucket') or head.get('bucket'),
+                'object_name': t.get('object_name'),
+                'token': t.get('token'),
             }
             missing = [k for k, v in ticket.items() if not v]
             if missing:
@@ -964,7 +994,7 @@ class Runner:
             log(f'上げています: {b.path.name}')
             try:
                 self.uploader.upload(b, ticket)
-                return str(r.get('upload_id') or '')
+                return str(t.get('upload_id') or '') or None
             except TicketExpired:
                 if attempt == 1:
                     break

@@ -81,9 +81,11 @@ python3 ../../scripts/sc_book_upload.py 目録.csv --go
 | `failed` + `duplicate_content` | 同じ PDF が既にある | 「既にある」と数える。行を外してよい |
 | `failed` + `name_conflict` | 同じ書名で別の本がある | 新しい版なら Console の「改訂版を追加」 |
 | `failed` + `invalid_item` / `too_large` | 書誌の誤り・大きすぎ | 目録を直す |
+| `failed` + `not_found` / `not_uploaded` | 上げ終わりを受け付けられなかった（受付の期限切れ・上がりきっていない） | 流し直す（新しい券で続きから） |
 | `held` + `limit` | 今回は `--limit` の外 | 次に流す |
 | `stopped` + `not_run:…` | 3 回続けて手を付けてもらえなかった | 時間をおいて流し直す |
 | `stopped` + `upload_error:…` | 上げる途中で切れた | 流し直す（続きから） |
+| `stopped` + `ticket_incomplete:…` | サーバーの券に欄が足りない | 止めて開発に知らせる |
 | `skipped` + 理由 | 目録の段で流さなかった | 目録を直す |
 
 終了コード: 0 = 済んだか待ち、1 = 入らなかった本がある、2 = 全体を止めた、64 = 使い方・目録の誤り。
