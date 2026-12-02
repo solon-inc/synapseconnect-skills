@@ -1,7 +1,7 @@
 {
   "name": "sc-ops",
   "displayName": "SynapseConnect Ops",
-  "version": "0.9.0",
+  "version": "0.9.1",
   "description": "SynapseConnect の導入・運用側ツール。環境確認 → 既存プロンプト取得 → 記録/読み込みレベルのヒアリング → プロンプト作成 → 設定案内まで対話で行う setting-synapse と、運営者が目録の表から中央図書館へ本をまとめて入れる book-upload（手元の命令 sc-book-upload）を含む。",
   "author": {
     "name": "Solon Inc."
