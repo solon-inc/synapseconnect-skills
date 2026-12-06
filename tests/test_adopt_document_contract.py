@@ -20,7 +20,7 @@ class AdoptDocumentContract(unittest.TestCase):
     def test_six_stages_and_three_scopes(self) -> None:
         for term in (
             '個人での情報管理', '組織部門での情報管理', '会社全体での情報管理',
-            '## 2. 棚の構成を提案する', '## 3. 設定する', '## 4. 初期データを入れる',
+            '## 1. 推奨の構成案を最初に出す', '## 2. 案を直して固める', '## 3. 設定する', '## 4. 初期データを入れる',
             '## 5. 継続的に入れるスケジュールタスクを作る', '## 6. 使い道を提案して作る',
         ):
             self.assertIn(term, self.skill, term)
@@ -36,9 +36,15 @@ class AdoptDocumentContract(unittest.TestCase):
         self.assertIn('適用し直さない', self.skill)
 
     def test_org_scope_reads_and_writes_org_shelves(self) -> None:
-        for term in ('## 1b. 組織の棚を読む', 'survey_space', 'list_episodes', '## 決まったことを組織の棚に書く',
+        for term in ('組織の棚の中身', 'survey_space', 'list_episodes', '## 決まったことを組織の棚に書く',
                      '部署の棚', '全社共有', '読める人を広げる形'):
             self.assertIn(term, self.skill, term)
+
+    def test_propose_first(self) -> None:
+        self.assertIn('最初に質問を並べない', self.skill)
+        self.assertIn('## 0. 知っていることを集める', self.skill)
+        self.assertIn('聞くことは 1 つだけ', self.skill)
+        self.assertIn('メモリ', self.skill)
 
     def test_shelf_split_rule(self) -> None:
         self.assertIn('話題の違いはタグで分ける', self.skill)
@@ -53,7 +59,7 @@ class AdoptDocumentContract(unittest.TestCase):
 
     def test_plugin_lists_skill(self) -> None:
         data = json.loads((ROOT / 'plugins' / 'sc-ops' / '.claude-plugin' / 'plugin.json').read_text(encoding='utf-8'))
-        self.assertEqual(data['version'], '0.10.0')
+        self.assertEqual(data['version'], '0.10.1')
         self.assertIn('adopt-synapse', data['description'])
 
 
