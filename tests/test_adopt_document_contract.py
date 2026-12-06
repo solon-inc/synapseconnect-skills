@@ -35,6 +35,11 @@ class AdoptDocumentContract(unittest.TestCase):
         self.assertIn('OK をもらってから** `apply_changes`', self.skill)
         self.assertIn('適用し直さない', self.skill)
 
+    def test_org_scope_reads_and_writes_org_shelves(self) -> None:
+        for term in ('## 1b. 組織の棚を読む', 'survey_space', 'list_episodes', '## 決まったことを組織の棚に書く',
+                     '部署の棚', '全社共有', '読める人を広げる形'):
+            self.assertIn(term, self.skill, term)
+
     def test_shelf_split_rule(self) -> None:
         self.assertIn('話題の違いはタグで分ける', self.skill)
         design = (SKILL_DIR / 'references' / 'shelf-design.md').read_text(encoding='utf-8')
