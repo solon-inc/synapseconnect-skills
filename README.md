@@ -8,7 +8,7 @@ Claude Code の plugin marketplace 形式で配布しています。Claude.ai / 
 | プラグイン | 対象 | 中身 |
 |---|---|---|
 | `sc-skills` | 利用者 | 基本: `load-synapse`（記憶の検索）・`save-synapse`（記憶の記録）／応用: `news-synapse`（ニュース収集）・`meeting-synapse`（会議メモ記録）・`synapse-request`（依頼）・`synapse-progress`（進捗）・`synapse-pairs`（対集計）・`synapse-team-week`（チーム週次）・`synapse-share`（安全な配信）・`book-synapse`（本の読み方）／`help-synapse`（ヘルプ窓口） |
-| `sc-ops` | 導入・管理担当 | `setting-synapse` — 環境確認から記録・読み込み頻度のヒアリングまで対話で行い、SynapseConnect を最適に使うシステムプロンプトを作成・設定案内する |<br>`book-upload` — 運営者が目録の表（CSV）から中央図書館へ本をまとめて入れる。手元の命令 `scripts/sc_book_upload.py` が運営者本人のログインで運営 MCP を呼び、PDF を券で Storage に直接上げる（PDF と券はチャットを通らない）
+| `sc-ops` | 導入・管理担当 | `adopt-synapse` — 導入の伴走。使う範囲（個人・部門・会社全体）を確かめ、棚の構成を提案し、Console か管理 MCP での設定・初期データの投入・継続投入のスケジュールタスク・使い道（Artifact・タスク・スキル）の提案と作成まで進める<br>`setting-synapse` — 環境確認から記録・読み込み頻度のヒアリングまで対話で行い、SynapseConnect を最適に使うシステムプロンプトを作成・設定案内する |<br>`book-upload` — 運営者が目録の表（CSV）から中央図書館へ本をまとめて入れる。手元の命令 `scripts/sc_book_upload.py` が運営者本人のログインで運営 MCP を呼び、PDF を券で Storage に直接上げる（PDF と券はチャットを通らない）
 
 ## 前提
 

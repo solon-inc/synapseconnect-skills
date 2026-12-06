@@ -40,7 +40,7 @@ class BookUploadDocumentContract(unittest.TestCase):
 
     def test_plugin_version(self) -> None:
         data = json.loads((ROOT / 'plugins' / 'sc-ops' / '.claude-plugin' / 'plugin.json').read_text(encoding='utf-8'))
-        self.assertEqual(data['version'], '0.9.0')
+        self.assertEqual(data['version'], '0.10.0')
 
 
 if __name__ == '__main__':
