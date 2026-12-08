@@ -22,16 +22,19 @@ description: 棚の目録 — SynapseConnect の棚に何が入っているか�
 
 ## 1. 本を読む（list_library_documents）
 
-棚ごとに `list_library_documents(group_id=<棚>)` を呼ぶ。
+棚ごとに `list_library_documents(group_id=<棚>, limit=200)` を呼ぶ（**`limit=200` を必ず付ける**。
+既定の 50 件だと呼ぶ回数が 4 倍になる）。
 
-- 1 回に返るのは既定 50 件（`limit` は最大 200）。`next_cursor` があれば、同じ引数に
-  `cursor=<next_cursor>` を付けて続ける。**1 棚で 1,000 冊を超えたら**そこで止め、「先頭 1,000 冊まで」と
-  表の上に書く。
+- `next_cursor` があれば、同じ引数に `cursor=<next_cursor>` を付けて続ける。**1 棚で 1,000 冊を超えたら**
+  そこで止め（1 棚 5 回まで）、「先頭 1,000 冊まで」と表の上に書く。
+- 表の大きさの上限: 1 つの棚の目録は本 1,000 行まで。複数の棚の目録は**合わせて 1,000 行まで**で、
+  超えたら残りの棚の冊数だけを「ほか <棚の名前> <冊数> 冊以上」と書き、行は作らない。
 - 1 行 = 1 冊。表に使う欄:
   - 本の名前: `doc_title`。無ければ `doc_name`。どちらも無ければ `doc_sha` の先頭 12 字。
   - 頁数: `page_count`（取り込めた頁の数）。`first_page`〜`last_page` が `page_count` と合わないときは
     「p.<first_page>〜<last_page> のうち <page_count> 頁」と書く。
   - 入った日: `first_ingested_at` の日付（利用者のタイムゾーンで。分からなければ UTC と書く）。
+    `first_ingested_at` が空（`null`）なら「—」と書き、日付を推測しない。
   - 取り込みの状態: `ingest_status` が `landed` 以外（`pending`・`failed`・`unknown`）の本だけ、
     「取り込み中」「失敗あり」「不明」と添える。
   - Tier: **行に `tier` の欄があるときだけ**、列を足す（値が `null` なら「—」）。欄が無いサーバでは
@@ -43,7 +46,8 @@ description: 棚の目録 — SynapseConnect の棚に何が入っているか�
 
 ## 2. 件数と話題を読む（survey_space）
 
-`survey_space(group_ids=[<棚…>])` を 1 回呼ぶ（複数の棚でも 1 回。棚ごとに枠が配られる）。
+`survey_space(group_ids=[<棚…>], spaces=<棚の数>)` を 1 回呼ぶ（複数の棚でも 1 回。棚ごとに枠が配られる）。
+**`spaces` に棚の数を必ず渡す**（既定は 25 棚で、26 棚目からは `spaces` に行が出ない）。
 
 - 件数: `spaces` の各行の `episodes`（記録の数）・`facts`（事実の数）・`entities`（実体の数）・
   `latest_episode_at`（最後に入った時刻）。
@@ -53,6 +57,8 @@ description: 棚の目録 — SynapseConnect の棚に何が入っているか�
 - この数字はグラフから取る。本の一覧（台帳）の数と食い違うことがある。食い違っても片方を直さず、
   出どころ（「記録の数はグラフから」）を表の下に 1 行書く。
 - `coverage` が部分なら、読めなかった棚の件数を「不明」と書く（0 と書かない）。
+- `coverage` が完全なのに、頼んだ棚が `spaces` に出ないときは、その棚にはまだグラフの記録が無い。
+  件数を「記録 0 件（グラフに未登録）」と書く。`coverage` が部分なら「不明」のまま。
 
 ## 3. 最近の記録を読む（list_episodes）
 

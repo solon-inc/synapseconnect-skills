@@ -51,9 +51,25 @@ class ShelfCatalogDocumentContractTest(unittest.TestCase):
     def test_paging_follows_the_cursor_and_says_where_it_stopped(self) -> None:
         step = self.section("## 1. 本を読む")
         self.assertIn("next_cursor", step)
-        self.assertIn("既定 50 件", step)
-        self.assertIn("最大 200", step)
+        # #14 r1 レビュー P2: 既定の 50 件で呼ばない(呼ぶ回数が 4 倍)。上限の数を固定する。
+        self.assertIn("list_library_documents(group_id=<棚>, limit=200)", step)
         self.assertIn("1,000 冊", step)
+        self.assertIn("1 棚 5 回まで", step)
+        self.assertIn("合わせて 1,000 行まで", step)
+
+    def test_too_many_shelves_are_narrowed_first(self) -> None:
+        self.assertIn("30 棚を超えたら", self.section("## 0. 棚を決める"))
+
+    def test_survey_asks_for_every_shelf(self) -> None:
+        """#14 r1 レビュー P2: spaces の既定は 25 棚。棚の数を渡さないと 26 棚目から落ちる。"""
+        step = self.section("## 2. 件数と話題を読む")
+        self.assertIn("survey_space(group_ids=[<棚…>], spaces=<棚の数>)", step)
+        self.assertIn("既定は 25 棚", step)
+        self.assertIn("グラフに未登録", step)
+
+    def test_a_missing_ingest_date_is_not_guessed(self) -> None:
+        step = self.section("## 1. 本を読む")
+        self.assertIn("`first_ingested_at` が空（`null`）なら「—」", step)
 
     def test_unreadable_is_never_reported_as_empty(self) -> None:
         for head, phrase in (("## 0. 棚を決める", "「空の棚」とは言わない"),
