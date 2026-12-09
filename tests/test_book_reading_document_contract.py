@@ -18,7 +18,7 @@ class BookReadingDocumentContractTest(unittest.TestCase):
 
     def test_the_four_steps_are_in_order(self) -> None:
         heads = ["## 1. 必要な情報を決める", "## 2. 本をリストアップする（タグで）",
-                 "## 3. 章・節を特定する", "## 4. 原本を読む"]
+                 "## 3. 章・節を特定する", "## 4. 原本を確かめ、出典を書く"]
         positions = [self.text.index(h) for h in heads]
         self.assertEqual(positions, sorted(positions))
 
@@ -42,11 +42,32 @@ class BookReadingDocumentContractTest(unittest.TestCase):
     def test_each_company_knows_where_its_defaults_go(self) -> None:
         """各社の既定値を足す場所: 4 段と残し方を段の名前で指し、変えられないことも書く(SYN-960)。"""
         section = self.text.split("## 各社の既定値を足す場所", 1)[1].split("\n## ", 1)[0]
-        for name in ("必要な情報を決める", "本をリストアップする", "章・節を特定する", "原本を読む", "残し方"):
+        for name in ("必要な情報を決める", "本をリストアップする", "章・節を特定する", "原本を確かめ、出典を書く", "残し方"):
             self.assertIn(name, section)
         for item in ("言い換えの語", "本の優先順位", "絞る冊数", "原本を確かめる範囲", "欄の追加"):
             self.assertIn(item, section)
         self.assertIn("差し替えても変わらないこと", section)
+
+    def test_the_citation_is_copied_from_the_tool_not_a_link_that_expires(self) -> None:
+        """SYN-1263: 出典は道具の citation を写す(本文 [[n]](url)、末尾 [n] {cite} [原典を開く]({url}))。
+        約 10 分で切れる get_source_url のリンクは、回答や記録に書かない注意としてだけ残す。"""
+        step = self.text.split("## 4.", 1)[1].split("\n## ", 1)[0]
+        self.assertIn("`citation` をそのまま写す", step)
+        self.assertIn("`[[n]](url)`", step)
+        self.assertIn("`[n] {cite} [原典を開く]({url})`", step)
+        self.assertIn("**回答や記録には書かない**", step)
+        self.assertNotIn("要るたびに呼び直す", self.text)
+        record = self.text.split("## 残し方", 1)[1].split("\n## ", 1)[0]
+        self.assertIn("<citation.cite>", record)
+        self.assertIn("原典 <citation.url>", record)
+
+    def test_load_synapse_links_the_citation_first(self) -> None:
+        """SYN-1263: load-synapse の出どころも citation.url を先にリンクにし、切れるリンクは回答に書かない。"""
+        load = (ROOT / "plugins/sc-skills/skills/load-synapse/SKILL.md").read_text(encoding="utf-8")
+        step = load.split("3. 出どころを確かめる", 1)[1].split("\n4. ", 1)[0]
+        self.assertIn("`citation.url` をリンクにする", step)
+        self.assertIn("`citation` が無いときだけ", step)
+        self.assertIn("回答や記録には書かない", step)
 
     def test_a_parent_tag_also_collects_its_descendants(self) -> None:
         """#12 r1 P2: 親タグから本を挙げるときは path で子孫の label も集め、打ち切りを「無い」としない。"""
