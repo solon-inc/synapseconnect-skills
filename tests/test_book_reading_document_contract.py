@@ -69,6 +69,27 @@ class BookReadingDocumentContractTest(unittest.TestCase):
         self.assertIn("`citation` が無いときだけ", step)
         self.assertIn("回答や記録には書かない", step)
 
+    def test_a_missing_citation_is_not_read_as_no_original(self) -> None:
+        """#19 独立レビュー P2: citation が無いのは原本が無いときだけではない(台帳とグラフの食い違い・書誌の
+        不足でも付かない)。出典を断定せず「出典リンク未提供・原本未確認」とし、「原本なし」は確かめたときだけ。"""
+        step = self.text.split("## 4.", 1)[1].split("\n## ", 1)[0]
+        self.assertNotIn("出典に「原本なし」と書く", self.text)
+        self.assertIn("原本が無いことの証拠ではない", step)
+        self.assertIn("「出典リンク未提供・原本未確認」", step)
+        self.assertIn("確かめられたときだけ「原本なし」", step)
+        load = (ROOT / "plugins/sc-skills/skills/load-synapse/SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("「原本なし」と断定しない", load)
+
+    def test_an_expiring_source_url_is_only_for_checking(self) -> None:
+        """#19 独立レビュー P3: 約 10 分で切れる source_url は自分の確かめにだけ使い、リンクにしない。"""
+        load = (ROOT / "plugins/sc-skills/skills/load-synapse/SKILL.md").read_text(encoding="utf-8")
+        step = load.split("3. 出どころを確かめる", 1)[1].split("\n4. ", 1)[0]
+        self.assertIn("自分が原本を確かめるためだけに開き", step)
+        self.assertNotIn("`source_url` をリンクにする", step)
+        week = (ROOT / "plugins/sc-skills/skills/synapse-team-week/SKILL.md").read_text(encoding="utf-8")
+        self.assertNotIn("`console_source_url` / `source_url` にする", week)
+        self.assertIn("報告に書かない", week)
+
     def test_a_parent_tag_also_collects_its_descendants(self) -> None:
         """#12 r1 P2: 親タグから本を挙げるときは path で子孫の label も集め、打ち切りを「無い」としない。"""
         step = self.text.split("## 2.", 1)[1].split("\n## ", 1)[0]
