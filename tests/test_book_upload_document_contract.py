@@ -26,6 +26,12 @@ class BookUploadDocumentContract(unittest.TestCase):
             '他社への配る案は、運営 MCP で適用しない',
             'quota',
             'チャットからは呼ばない',
+            'sc_book_upload.py tags',
+            '--company-tags',
+            'その本のタグを全部書く',
+            'start_book_upload` にはタグを渡さない',
+            '30 件ずつ',
+            'console_only',
         ):
             self.assertIn(term, self.text, term)
 
@@ -40,7 +46,7 @@ class BookUploadDocumentContract(unittest.TestCase):
 
     def test_plugin_version(self) -> None:
         data = json.loads((ROOT / 'plugins' / 'sc-ops' / '.claude-plugin' / 'plugin.json').read_text(encoding='utf-8'))
-        self.assertEqual(data['version'], '0.10.1')
+        self.assertEqual(data['version'], '0.11.0')
 
 
 if __name__ == '__main__':

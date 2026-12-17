@@ -11,6 +11,7 @@ PDF の中身は MCP を通らない。券・アクセスの券・refresh は、
     sc-book-upload 目録.csv                       # 確かめるだけ(サーバーには何も聞かない)
     sc-book-upload 目録.csv --check-server        # サーバーの今の状態も並べる(何も作らない)
     sc-book-upload 目録.csv --go --limit 3        # 流す(この目録で同時に進行中は 3 冊まで)
+    sc-book-upload tags 目録.csv --company-tags タグ.json  # 本の棚に付けるタグの案の材料を出す(書かない)
 
 接続先は ``--server`` か環境変数 ``SC_OPS_MCP_URL``(運営 MCP の入口の origin)。
 標準ライブラリだけで動く(Python 3.10 以上)。ブラウザのある機械で動かす。
@@ -34,6 +35,7 @@ import socket
 import sys
 import threading
 import time
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -43,7 +45,7 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-VERSION = '0.1.0'
+VERSION = '0.2.0'
 
 # ---------------------------------------------------------------------------
 # 決まり(サーバーの書誌の決まりと揃える)
@@ -61,8 +63,15 @@ PRIORITY_MAX = 9999
 _PUBLISHED_RE = re.compile(r'^([0-9]{4})(?:-([0-9]{2})(?:-([0-9]{2}))?)?$')
 _ISBN_RE = re.compile(r'^(?:[0-9]{9}[0-9X]|[0-9]{13})$')
 _AUTHOR_SPLIT_RE = re.compile(r'[、,，;；]')
+_TAG_SPLIT_RE = re.compile(r'[;；]')
+#: 管理 MCP の shelf.tags の決まり(1 棚 10 個まで・1 つ 80 文字まで・案 1 つに 30 件まで)。
+TAGS_PER_SHELF = 10
+TAG_CHARS = 80
+PROPOSAL_ITEMS = 30
+#: list_book_ingests の books に渡せる本の数。
+LIST_BOOKS_MAX = 50
 
-COLUMNS = ('title', 'published', 'authors', 'publisher', 'isbn', 'file', 'priority', 'rights')
+COLUMNS = ('title', 'published', 'authors', 'publisher', 'isbn', 'file', 'priority', 'rights', 'tags')
 REQUIRED_COLUMNS = ('title', 'published', 'file', 'rights')
 
 #: 道具の返りの 4 つの語。
@@ -77,6 +86,7 @@ CHECKED = 'checked'  # 確かめだけ
 
 TOOL_START = 'start_book_upload'
 TOOL_COMPLETE = 'complete_book_upload'
+TOOL_LIST = 'list_book_ingests'
 
 EXIT_OK, EXIT_SOME_FAILED, EXIT_ABORTED, EXIT_USAGE = 0, 1, 2, 64
 
@@ -119,6 +129,9 @@ class Book:
     priority: int | None
     rights: str
     problems: list[str] = field(default_factory=list)
+    #: 目録の tags(書いた順、重なりは除く)。流す道(--go)では使わない(start_book_upload に渡さない)。
+    tags: list[str] = field(default_factory=list)
+    tag_problems: list[str] = field(default_factory=list)
     byte_size: int | None = None
     sha256: str | None = None
     pages: int | None = None
@@ -186,6 +199,32 @@ def check_bibliography(b: Book) -> None:
         b.problems.append('rights_missing')
 
 
+def norm_label(value: str) -> str:
+    """タグの名前の比べ方(管理 MCP と同じ: NFKC・前後の空白を除く・小文字)。"""
+    return unicodedata.normalize('NFKC', value).strip(' ').lower()
+
+
+def parse_tags(raw: str | None) -> tuple[list[str], list[str]]:
+    """目録の tags の欄(「;」区切り、タグの名前だけ)。同じ名前は 1 つにする。"""
+    out: list[str] = []
+    seen: set[str] = set()
+    problems: list[str] = []
+    for part in _TAG_SPLIT_RE.split(raw or ''):
+        label = _text(part)
+        if not label:
+            continue
+        if _has_control(label) or len(label) > TAG_CHARS:
+            problems.append('tag_format')
+            continue
+        key = norm_label(label)
+        if key not in seen:
+            seen.add(key)
+            out.append(label)
+    if len(out) > TAGS_PER_SHELF:
+        problems.append('tags_too_many')
+    return out, problems
+
+
 def read_catalog(path: Path) -> list[Book]:
     try:
         with path.open(encoding='utf-8-sig', newline='') as f:
@@ -208,6 +247,7 @@ def read_catalog(path: Path) -> list[Book]:
         p = Path(file).expanduser()
         if not p.is_absolute():
             p = (path.parent / p).resolve()
+        tags, tag_problems = parse_tags(r.get('tags', ''))
         prio_raw = _text(r.get('priority'))
         priority: int | None = None
         problems: list[str] = []
@@ -228,6 +268,8 @@ def read_catalog(path: Path) -> list[Book]:
             priority=priority,
             rights=_text(r.get('rights')),
             problems=problems,
+            tags=tags,
+            tag_problems=tag_problems,
         )
         check_bibliography(b)
         books.append(b)
@@ -1110,6 +1152,210 @@ def exit_code(books: list[Book], aborted: Abort | None) -> int:
 
 
 # ---------------------------------------------------------------------------
+# tags: 本の棚に付けるタグの案の材料(管理 MCP の shelf.tags の item)を出す。書き込みはしない。
+# ---------------------------------------------------------------------------
+
+
+def load_company_tags(path: Path) -> dict[str, str]:
+    """管理 MCP の list_company_tags の返り(1 ページか、ページの列)か、名前の列の JSON を読む。
+
+    返りは「比べ方の名前 → 会社のタグの名前」。続きのページがあるのに渡されていなければ誤り。
+    """
+    try:
+        data = json.loads(path.read_text(encoding='utf-8-sig'))
+    except (OSError, ValueError, UnicodeDecodeError) as e:
+        raise ValueError(f'会社のタグの JSON を読めません: {e}') from None
+    pages = data if isinstance(data, list) and all(isinstance(x, dict) for x in data) and data else [data]
+    labels: list[str] = []
+    for page in pages:
+        if isinstance(page, list):
+            items: Any = page
+        elif isinstance(page, dict) and isinstance(page.get('items'), list):
+            items = page['items']
+        else:
+            raise ValueError('会社のタグの JSON は list_company_tags の返り(items の列)か、名前の列です。')
+        for t in items:
+            label = t.get('label') if isinstance(t, dict) else t
+            if not isinstance(label, str) or not label.strip():
+                raise ValueError('会社のタグの JSON に名前(label)の無い行があります。')
+            labels.append(label)
+    last = pages[-1]
+    if isinstance(last, dict) and last.get('truncated') is True:
+        raise ValueError('会社のタグの一覧に続きのページがあります。next_cursor で最後まで読み、ページの列で渡してください。')
+    return {norm_label(x): _text(x) for x in labels}
+
+
+def _issue_key(x: dict[str, Any]) -> tuple[int, str]:
+    """一覧の並び(目録の行の順。2 回流して同じものが出るように)。"""
+    row = x.get('row')
+    if row is None and x.get('rows'):
+        first = x['rows'][0]
+        row = first['row'] if isinstance(first, dict) else first
+    return int(row or 0), str(x.get('book') or '')
+
+
+def _tag_set(labels: list[str]) -> list[str]:
+    return sorted(norm_label(x) for x in labels)
+
+
+def plan_tags(
+    books: list[Book],
+    call: Callable[[str, dict[str, Any]], dict[str, Any]],
+    company: dict[str, str],
+    *,
+    sleep: Callable[[float], None] = time.sleep,
+) -> dict[str, Any]:
+    """目録の tags から、shelf.tags の item を 30 件ずつ出す。
+
+    棚の id は、行ごとに PDF の sha256 で start_book_upload の check_only を呼んで引き直す(手元に状態を
+    持たない)。同じ PDF が別の棚にあれば duplicate_content の棚を使う。配っている本は list_book_ingests で見る。
+    **書き込みはしない。**問題のある棚は item を出さず、issues に出す。
+    """
+    issues: dict[str, list[dict[str, Any]]] = {
+        'unknown_tags': [],
+        'unmatched': [],
+        'conflicts': [],
+        'distributed': [],
+        'retry': [],
+        'bad_tags': [],
+    }
+    lookup: list[Book] = []
+    for b in books:
+        if not b.tags and not b.tag_problems:
+            continue  # tags が空の行は付けない(今のタグのまま)
+        if b.tag_problems:
+            issues['bad_tags'].append({'row': b.row, 'reason': b.tag_problems[0], 'tags': b.tags})
+            continue
+        inspect_file(b)
+        if b.sha256 is None or 'not_pdf' in b.problems:
+            issues['unmatched'].append({'row': b.row, 'file': b.file, 'reason': (b.problems or ['file_missing'])[0]})
+            continue
+        lookup.append(b)
+
+    runner = Runner(call, TusUploader(ResumeStore()), sleep=sleep)
+    shelves: dict[str, list[Book]] = {}
+    for b, r, _ in runner.start(lookup, check_only=True):
+        _apply(b, r)
+        found = b.status == RECEIVED or (b.status == FAILED and b.reason == 'duplicate_content')
+        if found and b.book:
+            shelves.setdefault(b.book, []).append(b)
+        else:
+            reason = b.reason or (f'{b.status}:{b.state}' if b.state else b.status)
+            if b.status == UPLOAD:
+                reason = 'not_in_library' if not b.book else 'not_uploaded'
+            issues['unmatched'].append({'row': b.row, 'file': b.file, 'reason': reason})
+    for b in lookup:
+        if b.status == STOPPED:
+            issues['retry'].append({'row': b.row, 'file': b.file, 'reason': b.reason})
+
+    scope: dict[str, dict[str, Any]] = {}
+    ids = sorted(shelves)
+    for i in range(0, len(ids), LIST_BOOKS_MAX):
+        res = call(TOOL_LIST, {'books': ids[i : i + LIST_BOOKS_MAX], 'limit': LIST_BOOKS_MAX})
+        rows = res.get('items')
+        if not isinstance(rows, list):
+            raise Abort('unavailable', f'{TOOL_LIST} の返りを読めません。')
+        for row in rows:
+            if isinstance(row, dict) and row.get('book'):
+                scope[str(row['book'])] = row
+
+    items: list[tuple[int, dict[str, Any]]] = []
+    for book in ids:
+        rows = sorted(shelves[book], key=lambda x: x.row)
+        first = rows[0]
+        row_nums = [x.row for x in rows]
+        if any(_tag_set(x.tags) != _tag_set(first.tags) for x in rows[1:]):
+            issues['conflicts'].append({'book': book, 'rows': [{'row': x.row, 'tags': x.tags} for x in rows]})
+            continue
+        missing = [x for x in first.tags if norm_label(x) not in company]
+        if missing:
+            issues['unknown_tags'].append({'book': book, 'rows': row_nums, 'tags': missing})
+        seen = scope.get(book)
+        if seen is None:
+            issues['unmatched'].append({'row': first.row, 'file': first.file, 'book': book, 'reason': 'not_listed'})
+            continue
+        sc = str(seen.get('scope') or '')
+        targets = seen.get('targets')
+        if sc not in ('', 'none') and targets not in (0, '0'):
+            issues['distributed'].append({'book': book, 'rows': row_nums, 'scope': sc, 'console_only': True})
+            continue
+        if missing:
+            continue
+        items.append(
+            (first.row, {'op': 'shelf.tags', 'shelf': {'id': book}, 'tags': [company[norm_label(x)] for x in first.tags]})
+        )
+    items.sort(key=lambda x: x[0])
+    flat = [it for _, it in items]
+    proposals = [{'items': flat[i : i + PROPOSAL_ITEMS]} for i in range(0, len(flat), PROPOSAL_ITEMS)]
+    for v in issues.values():
+        v.sort(key=_issue_key)
+    return {
+        'summary': {
+            'rows': len(books),
+            'rows_with_tags': sum(1 for b in books if b.tags or b.tag_problems),
+            'shelves': len(ids),
+            'items': len(flat),
+            'proposals': len(proposals),
+            'issues': sum(len(v) for v in issues.values()),
+        },
+        'proposals': proposals,
+        'issues': issues,
+    }
+
+
+def parse_tags_args(argv: list[str]) -> argparse.Namespace:
+    p = argparse.ArgumentParser(
+        prog='sc-book-upload tags',
+        description='目録の tags から、管理 MCP の shelf.tags に渡す item を 30 件ずつの JSON で出す(書き込みはしない)。',
+    )
+    p.add_argument('catalog', type=Path, help='目録の CSV(tags の欄は「;」区切りのタグの名前)')
+    p.add_argument(
+        '--company-tags',
+        type=Path,
+        required=True,
+        help='管理 MCP の list_company_tags の返りを保存した JSON(続きのページがあればページの列)',
+    )
+    p.add_argument('--server', default=os.environ.get(SERVER_ENV, ''), help=f'運営 MCP の入口(既定は環境変数 {SERVER_ENV})')
+    return p.parse_args(argv)
+
+
+def tags_main(argv: list[str]) -> int:
+    a = parse_tags_args(argv)
+    try:
+        books = read_catalog(a.catalog)
+        company = load_company_tags(a.company_tags)
+    except ValueError as e:
+        log(str(e))
+        return EXIT_USAGE
+    origin = a.server.strip()
+    if not origin.startswith('https://') and not origin.startswith('http://127.0.0.1'):
+        log(f'運営 MCP の入口を --server か {SERVER_ENV} で https:// から渡してください。')
+        return EXIT_USAGE
+    aborted: Abort | None = None
+    out: dict[str, Any] = {}
+    try:
+        session = Session(origin)
+        session.login()
+        mcp = Mcp(session)
+        mcp.initialize()
+        out = plan_tags(books, mcp.call, company)
+    except Abort as e:
+        aborted = e
+    except KeyboardInterrupt:
+        aborted = Abort('interrupted', '止めました。同じ命令をもう一度流すと、同じものを出し直します。')
+    print(
+        json.dumps(
+            {'version': VERSION, 'aborted': {'reason': aborted.reason, 'detail': aborted.detail} if aborted else None, **out},
+            ensure_ascii=False,
+            indent=2,
+        )
+    )
+    if aborted:
+        return EXIT_ABORTED
+    return EXIT_SOME_FAILED if out['summary']['issues'] else EXIT_OK
+
+
+# ---------------------------------------------------------------------------
 
 
 def parse_args(argv: list[str] | None) -> argparse.Namespace:
@@ -1117,7 +1363,7 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
         prog='sc-book-upload',
         description='目録の表から、中央図書館へ本をまとめて入れる(運営者のログインで運営 MCP を呼ぶ)。',
     )
-    p.add_argument('catalog', type=Path, help='目録の CSV(title・published・authors・publisher・isbn・file・priority・rights)')
+    p.add_argument('catalog', type=Path, help='目録の CSV(title・published・authors・publisher・isbn・file・priority・rights。tags は「sc-book-upload tags」で使う)')
     p.add_argument('--go', action='store_true', help='流す。付けなければ確かめるだけ')
     p.add_argument('--check-server', action='store_true', help='確かめるだけのときに、サーバーの今の状態も読む(何も作らない)')
     p.add_argument('--limit', type=int, default=DEFAULT_LIMIT, help=f'この目録の本で同時に進行中にしてよい冊数(既定 {DEFAULT_LIMIT})')
@@ -1131,7 +1377,10 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
 
 
 def main(argv: list[str] | None = None) -> int:
-    a = parse_args(argv)
+    args = sys.argv[1:] if argv is None else list(argv)
+    if args[:1] == ['tags']:
+        return tags_main(args[1:])
+    a = parse_args(args)
     try:
         books = read_catalog(a.catalog)
     except ValueError as e:
