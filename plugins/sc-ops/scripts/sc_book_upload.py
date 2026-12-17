@@ -1196,7 +1196,7 @@ def _issue_key(x: dict[str, Any]) -> tuple[int, str]:
 
 #: tags の道で、サーバーに聞かずに「当たらない」とする目録の誤り(rights と priority は棚を引くのに要らない)。
 _LOOKUP_IGNORED = frozenset({'rights_missing', 'priority_format'})
-_FILE_PROBLEMS = ('file_unreadable', 'file_missing', 'not_pdf', 'too_large')
+_FILE_PROBLEMS = ('file_unreadable', 'file_missing', 'file_control_char', 'not_pdf', 'too_large')
 
 
 def _lookup_problem(b: Book) -> str | None:
