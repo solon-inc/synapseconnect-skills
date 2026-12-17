@@ -210,7 +210,7 @@ def parse_tags(raw: str | None) -> tuple[list[str], list[str]]:
     seen: set[str] = set()
     problems: list[str] = []
     for part in _TAG_SPLIT_RE.split(raw or ''):
-        label = _text(part)
+        label = part.strip()  # 中の空白は詰めない(管理 MCP は前後だけを除いて比べる)
         if not label:
             continue
         if _has_control(label) or len(label) > TAG_CHARS:
@@ -1182,7 +1182,7 @@ def load_company_tags(path: Path) -> dict[str, str]:
     last = pages[-1]
     if isinstance(last, dict) and last.get('truncated') is True:
         raise ValueError('会社のタグの一覧に続きのページがあります。next_cursor で最後まで読み、ページの列で渡してください。')
-    return {norm_label(x): _text(x) for x in labels}
+    return {norm_label(x): x for x in labels}
 
 
 def _issue_key(x: dict[str, Any]) -> tuple[int, str]:
@@ -1192,6 +1192,21 @@ def _issue_key(x: dict[str, Any]) -> tuple[int, str]:
         first = x['rows'][0]
         row = first['row'] if isinstance(first, dict) else first
     return int(row or 0), str(x.get('book') or '')
+
+
+#: tags の道で、サーバーに聞かずに「当たらない」とする目録の誤り(rights と priority は棚を引くのに要らない)。
+_LOOKUP_IGNORED = frozenset({'rights_missing', 'priority_format'})
+_FILE_PROBLEMS = ('file_unreadable', 'file_missing', 'not_pdf', 'too_large')
+
+
+def _lookup_problem(b: Book) -> str | None:
+    for word in _FILE_PROBLEMS:
+        if word in b.problems:
+            return word
+    if b.sha256 is None:
+        return 'file_missing'
+    bib = [p for p in b.problems if p not in _LOOKUP_IGNORED]
+    return f'bibliography:{bib[0]}' if bib else None
 
 
 def _tag_set(labels: list[str]) -> list[str]:
@@ -1226,15 +1241,34 @@ def plan_tags(
         if b.tag_problems:
             issues['bad_tags'].append({'row': b.row, 'reason': b.tag_problems[0], 'tags': b.tags})
             continue
-        inspect_file(b)
-        if b.sha256 is None or 'not_pdf' in b.problems:
-            issues['unmatched'].append({'row': b.row, 'file': b.file, 'reason': (b.problems or ['file_missing'])[0]})
+        try:
+            inspect_file(b)
+        except OSError:
+            b.problems.insert(0, 'file_unreadable')
+        reason = _lookup_problem(b)
+        if reason is not None:
+            issues['unmatched'].append({'row': b.row, 'file': b.file, 'reason': reason})
             continue
         lookup.append(b)
 
+    # サーバーは 1 回の呼び出しに同じ sha256 が 2 冊あると 2 冊目を断るので、PDF ごとに 1 回だけ聞き、
+    # 返りを同じ PDF の行すべてに配る(同じ棚の行のまとめと食い違いの一覧は、その後で行う)。
+    first_of: dict[str, Book] = {}
+    for b in lookup:
+        first_of.setdefault(str(b.sha256), b)
     runner = Runner(call, TusUploader(ResumeStore()), sleep=sleep)
+    answers: dict[str, dict[str, Any]] = {
+        str(b.sha256): r for b, r, _ in runner.start(list(first_of.values()), check_only=True)
+    }
+    for b in lookup:
+        rep_b = first_of[str(b.sha256)]
+        if rep_b is not b:
+            b.status, b.reason = rep_b.status, rep_b.reason
     shelves: dict[str, list[Book]] = {}
-    for b, r, _ in runner.start(lookup, check_only=True):
+    for b in lookup:
+        r = answers.get(str(b.sha256))
+        if r is None:
+            continue  # 読み直し(下の retry)
         _apply(b, r)
         found = b.status == RECEIVED or (b.status == FAILED and b.reason == 'duplicate_content')
         if found and b.book:

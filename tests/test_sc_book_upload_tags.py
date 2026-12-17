@@ -19,7 +19,7 @@ sbu = importlib.util.module_from_spec(spec)
 sys.modules['sc_book_upload_tags_mod'] = sbu
 spec.loader.exec_module(sbu)
 
-COMPANY = {'items': [{'label': '法務'}, {'label': '契約'}, {'label': 'ＡＩ'}], 'truncated': False}
+COMPANY = {'items': [{'label': '法務'}, {'label': '契約'}, {'label': 'ＡＩ'}, {'label': '生成  AI'}], 'truncated': False}
 
 
 def pdf(n: int) -> bytes:
@@ -42,9 +42,14 @@ class FakeOps:
         if name == sbu.TOOL_START:
             assert args['check_only'] is True, 'tags は書かない'
             rows = []
+            seen: set[str] = set()
             for item in args['books']:
                 assert 'tags' not in item, 'start_book_upload にタグを渡さない'
                 sha = item['sha256']
+                if sha in seen:  # サーバーと同じ: 1 回の呼び出しに同じ sha256 が 2 冊なら 2 冊目を断る
+                    rows.append({'sha256': sha, 'status': 'failed', 'reason': 'invalid_item'})
+                    continue
+                seen.add(sha)
                 if sha in self.busy:
                     rows.append({'sha256': sha, 'status': 'not_run', 'reason': 'busy'})
                 elif sha in self.received:
@@ -91,7 +96,7 @@ class TagsCase(unittest.TestCase):
             for i, r in enumerate(rows):
                 pdf_path = self.dir / f'b{r["n"]}.pdf'
                 pdf_path.write_bytes(pdf(r['n']))
-                w.writerow([f'本 {i}', '2020', pdf_path.name, '山田 2026-12-02', r.get('tags', '')])
+                w.writerow([r.get('title', f'本 {i}'), r.get('published', '2020'), pdf_path.name, r.get('rights', '山田 2026-12-02'), r.get('tags', '')])
         books = sbu.read_catalog(path)
         for b in books:
             sbu.inspect_file(b)
@@ -216,6 +221,66 @@ class TagsIssues(TagsCase):
         sizes = [len(a['books']) for n, a in self.ops.calls if n == sbu.TOOL_LIST]
         self.assertEqual(sizes, [50, 1])
         self.assertEqual(out['summary']['items'], 51)
+
+
+class SamePdfRows(TagsCase):
+    """独立レビュー r1 の 1: 同じ PDF の行が同じ束に入っても、サーバーに 1 回だけ聞いてまとめる。"""
+
+    def test_same_pdf_rows_with_the_same_tags_merge(self) -> None:
+        books = self.catalog([{'n': 1, 'tags': '法務;契約'}, {'n': 1, 'tags': '契約;法務'}])
+        self.receive(books[:1])
+        out = self.plan(books)
+        self.assertEqual(out['proposals'], [{'items': [{'op': 'shelf.tags', 'shelf': {'id': 'lib-0000'}, 'tags': ['法務', '契約']}]}])
+        self.assertEqual(out['summary']['issues'], 0)
+        looked = [it['sha256'] for n, a in self.ops.calls if n == sbu.TOOL_START for it in a['books']]
+        self.assertEqual(looked, [books[0].sha256])
+
+    def test_same_pdf_rows_with_different_tags_are_a_conflict(self) -> None:
+        books = self.catalog([{'n': 1, 'tags': '法務'}, {'n': 1, 'tags': '契約'}])
+        self.receive(books[:1])
+        out = self.plan(books)
+        self.assertEqual(out['proposals'], [])
+        self.assertEqual(out['issues']['unmatched'], [])
+        self.assertEqual([x['row'] for x in out['issues']['conflicts'][0]['rows']], [2, 3])
+
+    def test_same_pdf_busy_rows_are_all_retried(self) -> None:
+        books = self.catalog([{'n': 1, 'tags': '法務'}, {'n': 1, 'tags': '法務'}])
+        self.ops.busy.add(books[0].sha256)
+        out = self.plan(books)
+        self.assertEqual([x['row'] for x in out['issues']['retry']], [2, 3])
+
+
+class RowProblems(TagsCase):
+    def test_inner_spaces_of_a_tag_are_kept(self) -> None:
+        # 独立レビュー r1 の 2: 中の空白を詰めると、会社にあるタグが「無い」と出る。
+        books = self.catalog([{'n': 1, 'tags': ' 生成  AI '}])
+        self.receive(books)
+        out = self.plan(books)
+        self.assertEqual(out['proposals'][0]['items'][0]['tags'], ['生成  AI'])
+
+    def test_bibliography_errors_are_not_sent(self) -> None:
+        # 独立レビュー r1 の 4: 書誌の誤りの行は聞かずに当たらないとする。rights が空でも棚は引く。
+        books = self.catalog([{'n': 1, 'tags': '法務', 'published': '20xx'}, {'n': 2, 'tags': '法務', 'rights': ''}])
+        self.receive(books)
+        out = self.plan(books)
+        self.assertEqual([(x['row'], x['reason']) for x in out['issues']['unmatched']], [(2, 'bibliography:published_format')])
+        self.assertEqual([it['shelf']['id'] for it in out['proposals'][0]['items']], ['lib-0001'])
+
+    def test_unreadable_file_is_an_issue_not_a_crash(self) -> None:
+        # 独立レビュー r1 の 5。
+        books = self.catalog([{'n': 1, 'tags': '法務'}])
+        books[0].problems.clear()
+        original = sbu.inspect_file
+
+        def deny(b: Any) -> None:
+            raise PermissionError('denied')
+
+        sbu.inspect_file = deny
+        try:
+            out = self.plan(books)
+        finally:
+            sbu.inspect_file = original
+        self.assertEqual(out['issues']['unmatched'][0]['reason'], 'file_unreadable')
 
 
 class CompanyTagsFile(TagsCase):
