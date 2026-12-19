@@ -25,6 +25,7 @@ description: 本をまとめて入れる — 運営者が、目録の表（CSV�
 | file | 必須 | PDF の場所（目録からの相対か絶対） |
 | priority | 任意 | 0〜9999 の整数。小さいほど先に流す |
 | rights | 必須 | 権利を確かめた人と日付（例: `山田 2026-12-02`）。**空の行は流さない** |
+| tags | 任意 | 本の棚に付けるタグの名前。「;」で区切る（10 個まで）。流す（`--go`）ときは使わない。下の「タグを付ける」で使う |
 
 PDF と目録は repo に入れない。目録の置き場所は運営者が決める。
 
@@ -66,6 +67,41 @@ python3 ../../scripts/sc_book_upload.py 目録.csv --go
 - 進行中が `--limit` に達していれば、新しく始めない（出力の `held`）。終わった分だけ次を始める。
 - **目録を分けて同時に流さない。**
 - 取りやめた本は、目録から行を外す（残すと次に流したとき作り直される）。
+
+## タグを付ける（`sc-book-upload tags`）
+
+本の棚のタグは、管理 MCP の案（`propose_changes` の `shelf.tags`）で付ける。この命令は**案の材料を出すだけで、
+何も書かない。**案を出して適用するのは、それを受けた AI と人。`start_book_upload` にはタグを渡さない
+（すぐ書く道具なので、案と承認の決まりを通らなくなる）。
+
+**約束: `shelf.tags` は置き換え。目録の tags には、その本のタグを全部書く**（Console で足したタグも目録に書く）。
+書かなかったタグは外れる。外れるタグは、管理 MCP の propose の summary で人が見る。tags が空の行は、今のタグのまま
+（item を出さない）。
+
+1. 管理 MCP で `list_company_tags` を呼び、返りを JSON のファイルに保存する（続きのページがあれば、ページの列で
+   保存する）。無いタグは、先に管理 MCP の `tag.create`（同じ案の前に書く）か Console で作る。命令は作らない。
+2. 命令を流す（運営者のログインが要る。何も作らない）:
+
+   ```
+   python3 ../../scripts/sc_book_upload.py tags 目録.csv --company-tags 会社のタグ.json
+   ```
+
+   - 行ごとに PDF の sha256 で `start_book_upload` の check_only を呼び、棚の id を引き直す（手元に状態を持たない。
+     同じ PDF が別の棚にあれば、その棚を使う）。配っている本かは `list_book_ingests` で見る。
+   - 出力（JSON）の `proposals` は、`shelf.tags` の item を **30 件ずつ**まとめたもの。1 つを 1 つの案にして、
+     そのまま `propose_changes` の items に渡す。同じ目録で 2 回流しても、同じものが出る。
+3. `issues` を運営者に見せる。そこに出た本の item は出していない:
+
+| issues | 意味 | すること |
+|---|---|---|
+| `unknown_tags` | 会社に無いタグ | タグを作るか、目録を直す |
+| `unmatched` | 棚が当たらない行（`not_in_library`・`not_uploaded`・`file_missing` など） | 先に本を入れる・目録の file を直す |
+| `conflicts` | 同じ棚に当たる行で tags が食い違う | 目録の行を 1 つにそろえる |
+| `distributed` | 他社に配っている本（`console_only`） | **管理 MCP では付けない。**Console で付ける |
+| `retry` | check_only が busy・timeout だった行 | 時間をおいて流し直す（読み直し） |
+| `bad_tags` | タグが 11 個以上・80 文字を超える | 目録を直す |
+
+- 終了コード: 0 = 問題なし、1 = issues がある、2 = 全体を止めた、64 = 使い方・目録・タグの JSON の誤り。
 
 ## 出力の読み方
 
@@ -110,4 +146,5 @@ python3 ../../scripts/sc_book_upload.py 目録.csv --go
 - 券・アクセスの券・refresh をチャット・ファイル・ログに書かない。命令の出力にも出ない。
 - PDF・目録を repo やチャットに貼らない。
 - `start_book_upload`・`complete_book_upload` をチャットから呼ばない。
+- `sc-book-upload tags` の出力を、人が確かめる前に適用しない（案を出して summary を見せてから）。
 - 運営者の確かめの前に `--go` を付けない。
