@@ -43,5 +43,5 @@ Claude Code の plugin marketplace 形式で配布しています。Claude.ai / 
 
 ## ライセンス
 
-© Solon Inc. All rights reserved.
+© SynapseConnect株式会社 All rights reserved.
 本スキル集は SynapseConnect 利用者向けに提供しています。再配布・改変配布はご相談ください。
