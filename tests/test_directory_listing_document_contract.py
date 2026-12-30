@@ -43,6 +43,12 @@ class DirectoryListingDocumentContractTest(unittest.TestCase):
                 with self.subTest(line=line[:40]):
                     self.assertIn("使えるときは", line)
 
+    def test_help_offers_listing_only_when_it_is_listed(self) -> None:
+        line = next(x for x in read("help-synapse").splitlines() if x.startswith("| つなぎたい |"))
+        for term in ("一覧に SynapseConnect が出るときは", "出ないときは、管理者から届いた接続先 URL", "個人プランの方は"):
+            with self.subTest(term=term):
+                self.assertIn(term, line)
+
     def test_package_has_no_internal_acceptance_or_issue_ids(self) -> None:
         for path in PLUGIN.rglob("*"):
             if path.suffix in {".md", ".json", ".py"}:
