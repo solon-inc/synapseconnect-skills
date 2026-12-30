@@ -2,7 +2,7 @@
   "name": "synapseconnect-skills",
   "description": "SynapseConnect（組織の記憶）を Claude から使うためのスキル集。利用者向け sc-skills（記憶の検索・記録+応用）と導入側向け sc-ops（プロンプト対応化）を配布する。",
   "owner": {
-    "name": "Solon Inc."
+    "name": "SynapseConnect株式会社"
   },
   "plugins": [
     {
