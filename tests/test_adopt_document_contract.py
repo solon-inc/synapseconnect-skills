@@ -59,7 +59,7 @@ class AdoptDocumentContract(unittest.TestCase):
 
     def test_plugin_lists_skill(self) -> None:
         data = json.loads((ROOT / 'plugins' / 'sc-ops' / '.claude-plugin' / 'plugin.json').read_text(encoding='utf-8'))
-        self.assertEqual(data['version'], '0.11.0')
+        self.assertEqual(data['version'], '0.11.1')
         self.assertIn('adopt-synapse', data['description'])
 
 

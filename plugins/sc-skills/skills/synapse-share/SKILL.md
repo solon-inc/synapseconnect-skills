@@ -79,6 +79,9 @@ description: SynapseConnect の記録や手元の資料を「共有して」「�
    要るため）。`queued` が返ったら `get_ingest_status(job_id)` で `succeeded` と
    `episode_uuid`（`job.result.episode_uuid`）を確かめるまで Chatwork へ進まない。`queued` は失敗ではないが、
    完了の確認でもない。
+   棚の `list_groups` の行に `shared_with` があれば、社外にも見える共有棚。`add_memory` の代わりに
+   `add_shared_memory` を使い、契約の「共有棚に配信記録を書くとき」に従う。手順6の「送って」は投稿文への
+   確定で、誰に見えるかへの OK ではない。
    確かめられないまま終わるとき、承認待ち（`awaiting_approval`）、失敗または不明なら
    Chatwork を呼ばず、同じ配信 ID のまま照合が必要と報告する。盲目的に再実行しない。
    宛先表が無い、または宛先が表に無い場合は、記録後も投稿せず手順8を飛ばして手動投稿用本文を返す。

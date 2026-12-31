@@ -2,6 +2,9 @@
 
 `add_memory` を呼ぶすべてのスキル（記憶の記録・依頼・進捗・配信・会議・ニュース）が従う共通の手順です。
 
+共有棚（`list_groups` の行に `shared_with` がある棚）は `add_shared_memory` で書く。書く前の確かめ方は
+[共有棚への書き方](shared-shelf-write.md)、受け付けた後の読み方はこの文書のとおり。
+
 ## 応答の種類
 
 `add_memory` は**既定では待たずに返る**。返った `status` で次の動作を決める。
@@ -11,6 +14,7 @@
 | `accepted: true`（`episode_uuid` あり） | 台帳とグラフに置けた | 記録 ID（`episode_uuid`）を控えて報告する |
 | `queued`（`job_id` あり） | 受付済み。解釈と書き込みは裏で進む。**失敗ではない** | **待たない。**`job_id` を控えて「記録を受け付けました」と報告し、次へ進む（下の「待ち方」） |
 | `awaiting_approval` | 書き込みポリシーで、管理者の承認を待っている。承認までは検索に出ない | 再送しない。「承認待ち」と `job_id` を報告して終える |
+| `needs_confirmation`・`standing_permit_required`・`wrong_tool_for_shelf` | 書いていない（共有棚の確かめ） | [共有棚への書き方](shared-shelf-write.md)に従う |
 | 未登録の棚・権限エラーで拒否 | 書けなかった。別の棚に黙って置かれることはない | 再送しない。書けなかった棚を報告する |
 | timeout・通信断・`job_id` も応答も無い | 置けたか分からない（結果不明） | **再送しない**。下の「結果不明のとき」 |
 
