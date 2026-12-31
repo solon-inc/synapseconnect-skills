@@ -65,6 +65,21 @@ room ID と To account ID は記録本文や通常の実行報告へ出さない
 同じ`ingest_key`の再送が`replayed: true`なら既存記録を採用する。`record_mismatch`、
 timeout、結果不明ではChatworkへ進まず、同じキーの結果を照会できる場合だけ照会する。
 
+### 共有棚に配信記録を書くとき
+
+棚の `list_groups` の行に `shared_with` があれば、社外の会社や個人にも見える共有棚。`add_memory` ではなく
+`add_shared_memory` を、上の表と同じ引数に `wait_seconds=30` を付けて呼ぶ。
+
+1. 1回目は `confirm_id` を付けない。書かれずに `needs_confirmation` と `ask`・`confirm_id` が返る。
+2. `ask` と配信記録の本文の全文を見せて聞く。プレビューへの「送って」、前もっての「聞かずに進めて」、
+   道具の許可のダイアログは OK に数えない。
+3. OK なら、引数を1字も変えずに（配信 ID・`reference_time`・日時も同じ）`confirm_id` を付けて呼ぶ。
+   これで1件。OK でなければ、記録も投稿もしない。
+4. 聞き直しが2回続いたら、記録も投稿もせずに知らせる。人がいない実行では `confirm_id` を写さず、書かずに止める。
+5. `coverage` に `ledger_unavailable` があって `shared_with` が無いときは、社内の棚とみなさず、記録も投稿もしない。
+
+sc-skills の一式がある環境では `references/shared-shelf-write.md`（共有棚への書き方）が正本。
+
 ## Chatwork 投稿文
 
 ```text
@@ -95,9 +110,11 @@ timeout、結果不明ではChatworkへ進まず、同じキーの結果を照�
 | プレビューのみ | 外部ツールを呼ばず、確認を待つ |
 | 宛先表が無い・宛先が表に無い | 確認後に記録は作るが投稿せず、記録 ID と手動投稿用本文を返す。room ID・To account ID は表示しない |
 | Chatwork ツールが0件 | 投稿せずプレビューと手動投稿用本文を返す |
-| `add_memory` 成功（`accepted`、または `queued` のあと `get_ingest_status` が `succeeded`） | 返った記録 ID（`episode_uuid`）を投稿文へ入れ、Chatwork を1回呼ぶ |
+| `add_memory`・`add_shared_memory` 成功（`accepted`、または `queued` のあと `get_ingest_status` が `succeeded`） | 返った記録 ID（`episode_uuid`）を投稿文へ入れ、Chatwork を1回呼ぶ |
 | `add_memory` が `queued` のまま完了を確かめられない | Chatwork を呼ばず停止。`job_id` を報告し、あとで同じ `job_id` を照会する |
 | `add_memory` が `awaiting_approval` | Chatwork を呼ばず停止。管理者の承認待ちと報告する。再送しない |
-| `add_memory` 失敗・不明 | Chatwork を呼ばず停止。再実行前に同じ `ingest_key` を照合 |
+| `add_shared_memory` が `needs_confirmation` | まだ書いていない。Chatwork を呼ばず、上の手順で聞く |
+| `standing_permit_required` | Chatwork を呼ばず停止。管理者に、この Bot とこの棚への自動の書き込みを認めてもらう。再送しない |
+| `add_memory`・`add_shared_memory` 失敗・不明 | Chatwork を呼ばず停止。再実行前に同じ `ingest_key` を照合 |
 | Chatwork 成功 | 配信 ID、棚、記録 ID、投稿先の表示名を報告 |
 | Chatwork 失敗・不明 | 自動再送せず、記録 ID、投稿先の表示名、手動投稿用本文を返す。個人向け本文から `[To:]` を外し、room ID・To account ID は表示しない |
