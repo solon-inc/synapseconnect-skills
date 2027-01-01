@@ -11,7 +11,7 @@ description: SynapseConnect のヘルプ窓口。/help-synapse で呼ばれた�
 
 ## 答えてよい範囲（ここまで）
 
-- 導入済みスキル（load-synapse / save-synapse / news-synapse / meeting-synapse / synapse-request / synapse-progress / synapse-pairs / synapse-team-week / synapse-share / setting-synapse）の使い方
+- 導入済みスキル（load-synapse / save-synapse / news-synapse / meeting-synapse / synapse-request / synapse-progress / synapse-pairs / synapse-team-week / synapse-share / build-brain / setting-synapse）の使い方
 - 棚の決まり方（設定メモ > `.synapse/shelves.json` > `list_groups` の自動解決 > 既定）と、その保存ファイルの消し方
 - 一般的な流れ: 接続 → スキル導入 → /setting-synapse で設定 → ふだんの検索と記録
 - 検索・記録のコツ（固有名詞で探す・1件=1つの決定・出どころを確かめる 等）
@@ -57,6 +57,8 @@ description: SynapseConnect のヘルプ窓口。/help-synapse で呼ばれた�
 | つながらない・ログインで断られる | アカウントの割り当てが済んでいないことが多い。**管理者へ**（下の連絡テンプレで） |
 | 検索の仕方が分からない | `/load-synapse`。コツは固有名詞（人名・案件名・商品名）で探すこと。「あの件」では見つからない |
 | 記録の仕方が分からない | 一般の記録は `/save-synapse`。1件 = 1つの決定・事実・知見で、指定がなければプライベートグループに入る。依頼・進捗・配信は対応する専門スキルが指定する棚に1件だけ入る |
+| Brain を作りたい・Brain に入れた分を戻したい | `/build-brain`。まとめを見て OK するまで、何も作られない。入れた分は番号でまとめて戻せる。「まだ使えません」と出たら、会社でまだ開いていない。**管理者へ** |
+| 「棚を選んでいます」と出た・記録がどの棚に入ったか分からない | Brain を使う会社では、棚を言わない記録の入れ先を SynapseConnect が選ぶ。少し待って「さっきの記録はどの棚に入った？」と聞く。仕事の記録が「自分だけ」に残ったときは、人の氏名や会社の正式な名前が本文に無いことが多い |
 | グループが見えない・書けない | 権限の違いで、故障ではない。必要なグループなら**管理者へ**権限を相談 |
 | 入れたはずの記録が出ない | 記録は受け付けた時点で返り（「記録を受け付けました」）、解釈と書き込みは裏で順に進むので、検索に出るまで少し時間がかかることがある。「承認待ち」と出た棚は、管理者が承認するまで検索に出ない。少し待って、固有名詞で検索し直す。同じ内容を出し直さない（重複になる）。それでも出なければ**管理者へ** |
 | 間違って記録した | 削除はできない仕組み。「正しくは◯◯」と訂正を追記する（/save-synapse）。どうしても消したい場合は**管理者へ** |

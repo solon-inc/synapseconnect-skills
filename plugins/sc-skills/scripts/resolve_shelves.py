@@ -105,6 +105,8 @@ def normalize_rows(payload: Any) -> list[dict[str, Any]]:
                 "status": status,
                 "description": description,
                 "is_owner": is_owner,
+                # Present only on the viewer's second and later personal shelves.
+                "extra_personal": "share_to" in row,
             }
         )
     return normalized
@@ -127,6 +129,9 @@ def _candidate(row: dict[str, Any]) -> dict[str, Any]:
 
 def resolve_personal_self(rows: list[dict[str, Any]]) -> dict[str, Any]:
     owned = [r for r in rows if r["classification"] == "personal" and r["is_owner"] is True]
+    if len(owned) > 1:
+        # A Brain adds shelves whose rows carry ``share_to``; the first shelf never does.
+        owned = [r for r in owned if not r["extra_personal"]] or owned
     if len(owned) == 1:
         return {"group_id": owned[0]["group_id"], "status": "resolved"}
     reason = "personal_self_missing" if not owned else "personal_self_ambiguous"

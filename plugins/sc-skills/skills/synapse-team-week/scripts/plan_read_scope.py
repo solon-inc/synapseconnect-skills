@@ -27,6 +27,7 @@ def auto_members(listed: list[Any]) -> tuple[list[dict[str, str]], str | None]:
     """
     members: list[dict[str, str]] = []
     owned: list[str] = []
+    extra: set[str] = set()  # second and later own shelves carry ``share_to``
     for row in listed:
         if not isinstance(row, dict) or not isinstance(row.get("group_id"), str):
             continue
@@ -36,11 +37,15 @@ def auto_members(listed: list[Any]) -> tuple[list[dict[str, str]], str | None]:
             continue
         if row.get("is_owner") is True:
             owned.append(row["group_id"])
+            if "share_to" in row:
+                extra.add(row["group_id"])
             continue
         description = row.get("description")
         label = description.strip() if isinstance(description, str) and description.strip() \
             else _suffix_label(row["group_id"])
         members.append({"display_name": label, "personal_group_id": row["group_id"]})
+    if len(owned) > 1:
+        owned = [g for g in owned if g not in extra]
     return members, owned[0] if len(owned) == 1 else None
 
 

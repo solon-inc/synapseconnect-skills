@@ -1,0 +1,105 @@
+"""SYN-1533: where records go once a Brain is in use, and the build-brain skill."""
+
+import importlib.util
+import re
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+SKILLS = ROOT / "plugins/sc-skills"
+OPS = ROOT / "plugins/sc-ops/skills/setting-synapse"
+
+
+def read(path: Path) -> str:
+    return path.read_text(encoding="utf-8")
+
+
+def load(name: str, path: Path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+OWN = {"group_id": "p_first", "classification": "personal", "status": "published",
+       "description": None, "is_owner": True}
+WORK = {**OWN, "group_id": "p_work", "description": "会社の仕事のこと", "share_to": "auto"}
+
+
+class DestinationTests(unittest.TestCase):
+    def test_the_old_rule_is_still_there_word_for_word(self) -> None:
+        save = read(SKILLS / "skills/save-synapse/SKILL.md")
+        self.assertIn("   c. 専門スキルによる指定がなければ、**必ずユーザーのプライベートグループ\n"
+                      "      （個人グループ）に書く**\n", save)
+        self.assertIn("グループ（group_id）を明示して投入する", save)
+        self.assertIn("- 専門スキルによる指定がなければ、必ず自分のプライベートグループに書く\n",
+                      read(OPS / "references/base-rules.md"))
+
+    def test_the_new_rule_needs_a_destination_in_list_groups(self) -> None:
+        for path in (SKILLS / "skills/save-synapse/SKILL.md", OPS / "references/base-rules.md",
+                     OPS / "SKILL.md"):
+            text = re.sub(r"\s+", "", read(path))
+            self.assertIn("行き先`share_to`が出ているときだけ", text, path)
+        save = read(SKILLS / "skills/save-synapse/SKILL.md")
+        self.assertIn("出ていなければ、c のまま", save)
+        self.assertIn("../../references/brain-destination.md", save)
+
+    def test_the_reference_says_what_to_name(self) -> None:
+        text = read(SKILLS / "references/brain-destination.md")
+        for term in ("棚を名指ししない", "`share_to` が出ていない行", "人は氏名、会社・案件は正式な名前",
+                     "`org_brain_shelf`", "送り直さない", "shared-shelf-write.md", "write-result.md"):
+            self.assertIn(term, text)
+
+
+class BuildBrainTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.text = read(SKILLS / "skills/build-brain/SKILL.md")
+
+    def test_the_steps_are_in_the_agreed_order(self) -> None:
+        marks = ["### 1. 今の状態", "### 2. 材料", "### 3. 確かめの文", "### 4. まとめて見せて",
+                 "### 5. 記録を入れる", "### 6. Brain だけから", "### 7. 終わりに"]
+        at = [self.text.index(mark) for mark in marks]
+        self.assertEqual(at, sorted(at))
+        self.assertLess(self.text.index("`batch_id` に `build_id`"), self.text.index("最後に、共有を決める所"))
+
+    def test_the_entrance_matches_the_shipped_tool(self) -> None:
+        self.assertIn('change_settings(target="personal", item="build", action="start_build")', self.text)
+        self.assertIn('item="build", action="undo_build"', self.text)
+        self.assertIn("ほかの引数を変えずに", self.text)
+
+    def test_the_promises(self) -> None:
+        for term in ("OK の前に、何も書かない", "`group_id` は付けない", "私的なこと", "認証情報",
+                     "除いた件数", "100件まで", "重なりを先に見る", "共有を決めなくても、これで完成",
+                     "記録も入れない", "何も作らず、何も入れずに終える"):
+            self.assertIn(term, self.text)
+
+    def test_links_resolve(self) -> None:
+        for path in (SKILLS / "skills/build-brain/SKILL.md", SKILLS / "references/brain-destination.md",
+                     SKILLS / "skills/save-synapse/SKILL.md", SKILLS / "references/write-result.md"):
+            for link in re.findall(r"\]\(([^)#]+\.md)\)", read(path)):
+                self.assertTrue((path.parent / link).resolve().is_file(), f"{path}: {link}")
+
+
+class SecondShelfTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.resolver = load("resolve_shelves_brain", SKILLS / "scripts/resolve_shelves.py")
+        self.scope = load("plan_read_scope_brain",
+                          SKILLS / "skills/synapse-team-week/scripts/plan_read_scope.py")
+
+    def own(self, *rows):
+        return self.resolver.resolve_personal_self(self.resolver.normalize_rows(list(rows)))
+
+    def test_the_first_shelf_stays_the_own_shelf(self) -> None:
+        for share_to in ("auto", "self", None):
+            rows = (OWN, {**WORK, "share_to": share_to})
+            self.assertEqual(self.own(*rows)["group_id"], "p_first")
+            self.assertEqual(self.scope.auto_members(list(rows))[1], "p_first")
+
+    def test_two_shelves_without_a_destination_still_stop(self) -> None:
+        rows = (OWN, {**OWN, "group_id": "p_other"})
+        self.assertEqual(self.own(*rows)["reason"], "personal_self_ambiguous")
+        self.assertIsNone(self.scope.auto_members(list(rows))[1])
+
+
+if __name__ == "__main__":
+    unittest.main()
