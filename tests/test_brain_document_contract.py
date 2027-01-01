@@ -73,6 +73,21 @@ class BuildBrainTests(unittest.TestCase):
                      "記録も入れない", "何も作らず、何も入れずに終える"):
             self.assertIn(term, self.text)
 
+    def test_who_can_see_is_not_overstated(self) -> None:
+        self.assertNotIn("見えるのはあなただけです", self.text)
+        self.assertIn("見える人は、今のあなたの個人の棚と同じです", self.text)
+        self.assertLess(self.text.index("`shelf_note` に「本人のほかにも」"), self.text.index("4. 残りを続けて"))
+
+    def test_a_cut_list_is_read_again(self) -> None:
+        for path in (SKILLS / "skills/build-brain/SKILL.md", SKILLS / "references/brain-destination.md",
+                     SKILLS / "skills/save-synapse/SKILL.md"):
+            self.assertRegex(read(path), r"打ち切りを申告した[^。]*`limit=1000` で取り直してから見る")
+        self.assertIn("書かずに知らせる", read(SKILLS / "references/brain-destination.md"))
+
+    def test_undo_goes_on_until_nothing_is_left(self) -> None:
+        for term in ("`records.left` が 0 になるまで", "`refused`", "`running`", "「全部戻した」と言わない"):
+            self.assertIn(term, self.text)
+
     def test_links_resolve(self) -> None:
         for path in (SKILLS / "skills/build-brain/SKILL.md", SKILLS / "references/brain-destination.md",
                      SKILLS / "skills/save-synapse/SKILL.md", SKILLS / "references/write-result.md"):
@@ -94,6 +109,14 @@ class SecondShelfTests(unittest.TestCase):
             rows = (OWN, {**WORK, "share_to": share_to})
             self.assertEqual(self.own(*rows)["group_id"], "p_first")
             self.assertEqual(self.scope.auto_members(list(rows))[1], "p_first")
+
+    def test_the_work_shelf_alone_is_never_the_own_shelf(self) -> None:
+        # A list cut between the two shelves shows only the one that can reach a team.
+        for share_to in ("auto", "self", None):
+            rows = ({**WORK, "share_to": share_to},)
+            self.assertEqual(self.own(*rows)["status"], "stop")
+            self.assertEqual(self.own(*rows)["reason"], "personal_self_missing")
+            self.assertIsNone(self.scope.auto_members(list(rows))[1])
 
     def test_two_shelves_without_a_destination_still_stop(self) -> None:
         rows = (OWN, {**OWN, "group_id": "p_other"})
