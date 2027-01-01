@@ -84,6 +84,11 @@ class BuildBrainTests(unittest.TestCase):
             self.assertRegex(read(path), r"打ち切りを申告した[^。]*`limit=1000` で取り直してから見る")
         self.assertIn("書かずに知らせる", read(SKILLS / "references/brain-destination.md"))
 
+    def test_the_reply_is_reported_not_announced(self) -> None:
+        text = read(SKILLS / "references/brain-destination.md")
+        self.assertIn("> 記録を受け付けました: <name>", text)
+        self.assertIn("予告だけで終わらない", text)
+
     def test_undo_goes_on_until_nothing_is_left(self) -> None:
         for term in ("`records.left` が 0 になるまで", "`refused`", "`running`", "「全部戻した」と言わない"):
             self.assertIn(term, self.text)
