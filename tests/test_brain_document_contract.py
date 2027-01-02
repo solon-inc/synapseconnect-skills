@@ -106,6 +106,8 @@ class BuildBrainTests(unittest.TestCase):
             text = read(path)
             self.assertIn("「共有しないで」「自分だけに」", text, path)
             self.assertIn("この記録は、ほかのグループには書かない", text, path)
+            self.assertIn("利用者が言ったとき、または本文に書かれているとき", text, path)
+            self.assertIn("利用者が書く先も言ったときは、その先にだけ書く。", text, path)
         save = read(SKILLS / "skills/save-synapse/SKILL.md")
         self.assertLess(save.index("   c3. "), save.index("   d. 「組織で共有して」"))
 
