@@ -35,7 +35,8 @@ def auto_members(listed: list[Any]) -> tuple[list[dict[str, str]], str | None]:
         if row.get("status", "published") != "published":
             continue
         if row.get("is_owner") is True:
-            owned.append(row["group_id"])
+            if "share_to" not in row:  # second and later own shelves carry it
+                owned.append(row["group_id"])
             continue
         description = row.get("description")
         label = description.strip() if isinstance(description, str) and description.strip() \
