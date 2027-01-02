@@ -100,6 +100,21 @@ class BuildBrainTests(unittest.TestCase):
                           "入れ先を", "了承した範囲で写る", "チームに写ることが"):
                 self.assertNotIn(stale, text, path)
 
+    def test_a_record_kept_private_goes_to_no_other_group(self) -> None:
+        for path in (SKILLS / "skills/save-synapse/SKILL.md", SKILLS / "references/brain-destination.md",
+                     OPS / "references/base-rules.md"):
+            text = read(path)
+            self.assertIn("「共有しないで」「自分だけに」", text, path)
+            self.assertIn("この記録は、ほかのグループには書かない", text, path)
+        save = read(SKILLS / "skills/save-synapse/SKILL.md")
+        self.assertLess(save.index("   c3. "), save.index("   d. 「組織で共有して」"))
+
+    def test_the_first_shelf_is_called_by_the_name_people_see(self) -> None:
+        help_text = read(SKILLS / "skills/help-synapse/SKILL.md")
+        self.assertIn("自分の「プライベート」の棚に入る", help_text)
+        self.assertNotIn("「自分だけ」", help_text)
+        self.assertIn("一覧では「プライベート」", read(SKILLS / "references/brain-destination.md"))
+
     def test_undo_goes_on_until_nothing_is_left(self) -> None:
         for term in ("`records.left` が 0 になるまで", "`refused`", "`running`", "「全部戻した」と言わない"):
             self.assertIn(term, self.text)
