@@ -89,6 +89,17 @@ class BuildBrainTests(unittest.TestCase):
         self.assertIn("> 記録を受け付けました: <name>", text)
         self.assertIn("予告だけで終わらない", text)
 
+    def test_nothing_says_a_record_is_moved_or_copied_by_itself(self) -> None:
+        paths = [SKILLS / "references/brain-destination.md", SKILLS / "skills/build-brain/SKILL.md",
+                 SKILLS / "skills/build-brain/references/for-company-admin.md",
+                 SKILLS / "skills/help-synapse/SKILL.md"]
+        for path in paths:
+            text = read(path)
+            self.assertIn("「入れる」と答えた", text, path)
+            for stale in ("shelf.choosing", "earlier_note", "選んでいる途中", "棚を選んでいます",
+                          "入れ先を", "了承した範囲で写る", "チームに写ることが"):
+                self.assertNotIn(stale, text, path)
+
     def test_undo_goes_on_until_nothing_is_left(self) -> None:
         for term in ("`records.left` が 0 になるまで", "`refused`", "`running`", "「全部戻した」と言わない"):
             self.assertIn(term, self.text)
